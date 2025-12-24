@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Fishing Game Mobile</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #333;
+      touch-action: manipulation;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    
+    // Resize canvas to fit screen
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    resize();
+    window.addEventListener("resize", resize);
+    
+    // Game state
+    let score = 0;
+    let state = "ready";
+    let waitTime = 0;
+    let waitTimer = 0;
+    let caughtFish = null;
+    let showFishTimer = 0;
+    
+    // Fish data with rarities
+    const rarities = [
+      { name: "Trash", color: "#888888", points: 1, chance: 15 },
+      { name: "Common", color: "#FFD700", points: 5, chance: 40 },
+      { name: "Uncommon", color: "#32CD32", points: 20, chance: 20 },
+      { name: "Rare", color: "#1E90FF", points: 50, chance: 12 },
+      { name: "Legendary", color: "#9932CC", points: 100, chance: 8 },
+      { name: "Mythical", color: "#FF1493", points: 500, chance: 5 }
+    ];
+    
+    const fishTypes = {
+      "Trash": ["Old Boot", "Tin Can", "Seaweed", "Plastic Bag"],
+      "Common": ["Tiny Fish", "Small Fish", "Minnow", "Sardine"],
+      "Uncommon": ["Bass", "Trout", "Salmon", "Catfish"],
+      "Rare": ["Tuna", "Swordfish", "Barracuda", "Eel"],
+      "Legendary": ["Giant Squid", "Marlin", "Shark", "Stingray"],
+      "Mythical": ["Golden Fish", "Sea Dragon", "Megalodon", "Kraken"]
+    };
+    
+    // Pick a random fish based on rarity chances
+    function catchFish() {
+      let roll = Math.random() * 100;
+      let total = 0;
+      
+      for (let rarity of rarities) {
+        total += rarity.chance;
+        if (roll < total) {
+          let fishList = fishTypes[rarity.name];
+          let fishName = fishList[Math.floor(Math.random() * fishList.length)];
+          return {
+            name: fishName,
+            rarity: rarity.name,
+            color: rarity.color,
+            points: rarity.points
+          };
+        }
+      }
+      return { name: "Tiny Fish", rarity: "Common", color: "#FFD700", points: 5 };
+    }
+    
+    // Draw everything
+    function draw() {
+      const W = canvas.width;
+      const H = canvas.height;
+      
+      // Scale factor based on screen size
+      const scale = Math.min(W / 800, H / 500);
+      
+      // Sky (blue background)
+      ctx.fillStyle = "#87CEEB";
+      ctx.fillRect(0, 0, W, H);
+      
+      // Calculate positions based on screen size
+      const waterY = H * 0.7;
+      const sandWidth = W * 0.4;
+      
+      // Sand (yellow/tan)
+      ctx.fillStyle = "#F4D03F";
+      ctx.fillRect(0, waterY, sandWidth, H - waterY);
+      
+      // Water (darker blue)
+      ctx.fillStyle = "#1E90FF";
+      ctx.fillRect(sandWidth, waterY, W - sandWidth, H - waterY);
+      
+      // Waves on top of water
+      ctx.fillStyle = "#87CEFA";
+      const waveSize = 12 * scale;
+      for (let x = sandWidth; x < W; x += 40 * scale) {
+        ctx.beginPath();
+        ctx.arc(x + 20 * scale, waterY, waveSize, Math.PI, 0, false);
+        ctx.fill();
+      }
+      
+      // Character position
+      const charX = sandWidth * 0.6;
+      const charY = waterY;
+      const charScale = scale * 1.2;
+      
+      // Character body
+      ctx.fillStyle = "#8B4513";
+      ctx.fillRect(charX, charY, 30 * charScale, 50 * charScale);
+      
+      // Character head
+      ctx.fillStyle = "#FFDAB9";
+      ctx.beginPath();
+      ctx.arc(charX + 15 * charScale, charY - 15 * charScale, 20 * charScale, 0, Math.PI * 2);
+      ctx.fill();
+      
+      // Fishing rod
+      const rodEndX = sandWidth + 30 * scale;
+      const rodEndY = waterY - 70 * scale;
+      ctx.strokeStyle = "#8B4513";
+      ctx.lineWidth = 4 * scale;
+      ctx.beginPath();
+      ctx.moveTo(charX + 30 * charScale, charY);
+      ctx.lineTo(rodEndX, rodEndY);
+      ctx.stroke();
+      
+      // Fishing line position
+      const lineEndX = W * 0.6;
+      const lineEndY = waterY + 50 * scale;
+      
+      // Fishing line (when cast)
+      if (state === "waiting" || state === "hooked") {
+        ctx.strokeStyle = "#FFFFFF";
+        ctx.lineWidth = 2 * scale;
+        ctx.beginPath();
+        ctx.moveTo(rodEndX, rodEndY);
+        ctx.lineTo(lineEndX, lineEndY);
+        ctx.stroke();
+        
+        // Bobber
+        ctx.fillStyle = "#FF0000";
+        ctx.beginPath();
+        ctx.arc(lineEndX, lineEndY, 8 * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      
+      // HOOKED sign
+      if (state === "hooked") {
+        const signW = 150 * scale;
+        const signH = 60 * scale;
+        const signX = lineEndX - signW / 2;
+        const signY = waterY - 100 * scale;
+        
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(signX, signY, signW, signH);
+        ctx.strokeStyle = "#000000";
+        ctx.lineWidth = 3 * scale;
+        ctx.strokeRect(signX, signY, signW, signH);
+        ctx.fillStyle = "#FF0000";
+        ctx.font = `bold ${28 * scale}px Arial`;
+        ctx.textAlign = "center";
+        ctx.fillText("HOOKED!", lineEndX, signY + signH * 0.7);
+      }
+      
+      // Show caught fish
+      if (state === "caught" && caughtFish) {
+        const boxW = 250 * scale;
+        const boxH = 150 * scale;
+        const boxX = W / 2 - boxW / 2;
+        const boxY = H / 2 - boxH / 2;
+        
+        // Background box
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(boxX, boxY, boxW, boxH);
+        ctx.strokeStyle = caughtFish.color;
+        ctx.lineWidth = 6 * scale;
+        ctx.strokeRect(boxX, boxY, boxW, boxH);
+        
+        // Fish name
+        ctx.fillStyle = caughtFish.color;
+        ctx.font = `bold ${24 * scale}px Arial`;
+        ctx.textAlign = "center";
+        ctx.fillText(caughtFish.name, W / 2, boxY + 45 * scale);
+        
+        // Rarity
+        ctx.font = `${20 * scale}px Arial`;
+        ctx.fillText(caughtFish.rarity, W / 2, boxY + 80 * scale);
+        
+        // Points
+        ctx.fillStyle = "#000000";
+        ctx.font = `${22 * scale}px Arial`;
+        ctx.fillText("+" + caughtFish.points + " points!", W / 2, boxY + 120 * scale);
+      }
+      
+      // Score
+      ctx.fillStyle = "#000000";
+      ctx.font = `bold ${28 * scale}px Arial`;
+      ctx.textAlign = "left";
+      ctx.fillText("Score: " + score, 20 * scale, 40 * scale);
+      
+      // Instructions
+      ctx.font = `${22 * scale}px Arial`;
+      if (state === "ready") {
+        ctx.fillText("Tap to cast!", 20 * scale, 75 * scale);
+      } else if (state === "waiting") {
+        ctx.fillText("Waiting for a fish...", 20 * scale, 75 * scale);
+      } else if (state === "hooked") {
+        ctx.fillText("Tap to catch!", 20 * scale, 75 * scale);
+      }
+    }
+    
+    // Game loop
+    function update() {
+      if (state === "waiting") {
+        waitTimer++;
+        if (waitTimer >= waitTime) {
+          state = "hooked";
+        }
+      }
+      
+      if (state === "caught") {
+        showFishTimer++;
+        if (showFishTimer >= 180) { // About 3 seconds at 60fps
+          state = "ready";
+          caughtFish = null;
+          showFishTimer = 0;
+        }
+      }
+      
+      draw();
+      requestAnimationFrame(update);
+    }
+    
+    // Handle clicks and taps
+    function handleInput() {
+      if (state === "ready") {
+        state = "waiting";
+        waitTime = 300; // 5 seconds at 60fps
+        waitTimer = 0;
+      } else if (state === "hooked") {
+        caughtFish = catchFish();
+        score += caughtFish.points;
+        state = "caught";
+        showFishTimer = 0;
+      }
+    }
+    
+    canvas.addEventListener("click", handleInput);
+    canvas.addEventListener("touchstart", function(e) {
+      e.preventDefault();
+      handleInput();
+    });
+    
+    // Start the game
+    update();
+  </script>
+</body>
+</html>
